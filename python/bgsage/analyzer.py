@@ -461,17 +461,18 @@ class _RolloutAnalyzer(_CubelessBase):
                     progress_callback(overall, overall_total, results)
 
             try:
+                prog = _trial_progress if progress_callback else None
                 if use_cubeful_rollout:
                     r = self._rollout_strategy.cubeful_evaluate_board(
                         b, board,
                         cube_value=cube_value, owner=owner,
                         away1=away1, away2=away2, is_crawford=is_crawford,
                         jacoby=jacoby, beaver=beaver,
-                        progress=_trial_progress,
+                        progress=prog,
                     )
                 else:
                     r = self._rollout_strategy.evaluate_board(
-                        b, board, _trial_progress)
+                        b, board, prog)
             except bgbot_cpp.RolloutCancelled:
                 raise RolloutCancelled()
 

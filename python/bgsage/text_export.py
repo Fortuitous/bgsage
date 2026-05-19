@@ -64,7 +64,7 @@ def compute_move_notation(
 
     on_board_before = before[25] + sum(v for v in before[1:25] if v > 0)
     on_board_after = after[25] + sum(v for v in after[1:25] if v > 0)
-    borne_off = on_board_before - on_board_after
+    borne_off = max(0, min(on_board_before - on_board_after, len(from_pts) - len(to_pts)))
     to_pts.extend([0] * borne_off)
 
     from_pts.sort(reverse=True)
