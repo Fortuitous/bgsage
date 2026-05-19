@@ -32,24 +32,26 @@ for i, arg in enumerate(sys.argv):
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 bgsage_dir = os.path.dirname(script_dir)
-project_dir = os.path.dirname(bgsage_dir)
 
-build_dir = os.path.join(project_dir, build_dir_arg)
-build_dir_std = os.path.join(project_dir, 'build')
+build_dir = os.path.join(bgsage_dir, build_dir_arg)
+build_dir_std = os.path.join(bgsage_dir, 'build')
 sys.path.insert(0, os.path.join(bgsage_dir, 'python'))
 sys.path.insert(0, build_dir)
 sys.path.insert(0, build_dir_std)
 
 cuda_x64 = r'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin\x64'
-if os.path.isdir(cuda_x64):
-    os.add_dll_directory(cuda_x64)
-if os.path.isdir(build_dir):
-    os.add_dll_directory(build_dir)
-if os.path.isdir(build_dir_std):
-    os.add_dll_directory(build_dir_std)
+if sys.platform == 'win32':
+    if os.path.isdir(cuda_x64):
+        os.add_dll_directory(cuda_x64)
+    if os.path.isdir(build_dir):
+        os.add_dll_directory(build_dir)
+    if os.path.isdir(build_dir_std):
+        os.add_dll_directory(build_dir_std)
 
-
-GNUBG_CLI = r'C:\Program Files (x86)\gnubg\gnubg-cli.exe'
+if sys.platform == 'win32':
+    GNUBG_CLI = r'C:\Program Files (x86)\gnubg\gnubg-cli.exe'
+else:
+    GNUBG_CLI = 'gnubg'
 
 
 def run_gnubg(cmd, timeout=60):
@@ -69,7 +71,7 @@ def run_gnubg(cmd, timeout=60):
 
 
 def build_gnubg_command(checkers, match_length=0, score1=0, score2=0,
-                        is_crawford=False, cube_value=1, cube_owner='centered'):
+                        is_crawford=False, cube_value=1, cube_owner='centered', n_plies=1):
     """Build a gnubg command to evaluate cube decision.
 
     Args:
@@ -86,8 +88,9 @@ def build_gnubg_command(checkers, match_length=0, score1=0, score2=0,
     else:
         cmd = 'new session\n'
 
-    cmd += 'set evaluation chequer eval plies 0\n'
-    cmd += 'set evaluation cubedecision eval plies 0\n'
+    gnubg_plies = n_plies
+    cmd += f'set evaluation chequer eval plies {gnubg_plies}\n'
+    cmd += f'set evaluation cubedecision eval plies {gnubg_plies}\n'
 
     if match_length > 0:
         # In gnubg: player 0 = gnubg, player 1 = mghig
@@ -182,7 +185,7 @@ def parse_cube_output(output):
             result['action_raw'] = action_str
             # Normalize
             a = action_str.lower()
-            if 'no double' in a or 'no dbl' in a:
+            if 'no double' in a or 'no dbl' in a or 'no redouble' in a:
                 result['action'] = 'ND'
             elif 'pass' in a or 'too good' in a:
                 result['action'] = 'DP'
@@ -235,7 +238,8 @@ def main():
 
     CubeOwner = bgbot_cpp.CubeOwner
 
-    if not os.path.isfile(GNUBG_CLI):
+    import shutil
+    if not shutil.which(GNUBG_CLI) and not os.path.isfile(GNUBG_CLI):
         print(f"GNUbg CLI not found at {GNUBG_CLI}, skipping comparison")
         return 0
 
@@ -302,13 +306,18 @@ def main():
             away1 = match_len - sc1
             away2 = match_len - sc2
 
-        our = bgbot_cpp.evaluate_cube_decision(
-            pos, 1, CubeOwner.CENTERED, *w.weight_args,
+        from bgsage import BgBotAnalyzer
+        analyzer = BgBotAnalyzer(weights=w, eval_level="1ply", cubeful=True)
+        our = analyzer.cube_action(
+            pos, cube_value=1, cube_owner="centered",
             away1=away1, away2=away2, is_crawford=is_craw,
         )
 
-        our_a = our_action_str(our["should_double"], our["should_take"])
-        our_probs = list(our["probs"])
+        our_a = our_action_str(our.should_double, our.should_take)
+        our_probs = list(our.probs.to_list())
+        our_nd = our.equity_nd
+        our_dt = our.equity_dt
+        our_dp = our.equity_dp
 
         # GNUbg evaluation
         cmd = build_gnubg_command(pos, match_len, sc1, sc2, is_craw)
@@ -335,7 +344,7 @@ def main():
             if gnubg_probs:
                 gnubg_pstr = f"W={gnubg_probs[0]:.3f} Gw={gnubg_probs[1]:.3f} Bw={gnubg_probs[2]:.3f} Gl={gnubg_probs[4]:.3f} Bl={gnubg_probs[5]:.3f}"
 
-            print(f"  bgsage: ND={our['equity_nd']:+.4f}  DT={our['equity_dt']:+.4f}  DP={our['equity_dp']:+.4f}  -> {our_a}")
+            print(f"  bgsage: ND={our_nd:+.4f}  DT={our_dt:+.4f}  DP={our_dp:+.4f}  -> {our_a}")
             print(f"  GNUbg:  ND={gnubg_nd:+.4f}  DT={gnubg_dt:+.4f}  DP={gnubg_dp:+.4f}  -> {gnubg_a}")
             print(f"  bgsage probs: W={our_probs[0]:.3f} Gw={our_probs[1]:.3f} Bw={our_probs[2]:.3f} Gl={our_probs[3]:.3f} Bl={our_probs[4]:.3f}")
             if gnubg_pstr:
@@ -348,7 +357,7 @@ def main():
             else:
                 # Check if it's borderline — different NNs give different probs
                 # If the ND-DT gap is small for either engine, disagreement is expected
-                our_margin = abs(our['equity_nd'] - our['equity_dt'])
+                our_margin = abs(our_nd - our_dt)
                 gnubg_margin = abs(gnubg_nd - gnubg_dt) if gnubg_dt == gnubg_dt else 999
 
                 if our_margin < 0.15 or gnubg_margin < 0.15:

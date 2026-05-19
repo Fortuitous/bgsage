@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Setup import paths
 script_dir = os.path.dirname(os.path.abspath(__file__))
-project_dir = os.path.dirname(os.path.dirname(script_dir))
+project_dir = os.path.dirname(script_dir)
 build_dir = os.path.join(project_dir, 'build')
 
 if sys.platform == 'win32':
@@ -38,13 +38,16 @@ if sys.platform == 'win32':
         os.add_dll_directory(build_dir)
 
 sys.path.insert(0, build_dir)
-sys.path.insert(0, os.path.join(project_dir, 'bgsage', 'python'))
+sys.path.insert(0, os.path.join(project_dir, 'python'))
 
 import bgbot_cpp
 
 DATA_DIR = os.path.join(project_dir, 'data')
 BENCHMARK_DIR = os.path.join(DATA_DIR, 'benchmark_pr')
-GNUBG_CLI = r'C:\Program Files (x86)\gnubg\gnubg-cli.exe'
+if sys.platform == 'win32':
+    GNUBG_CLI = r'C:\Program Files (x86)\gnubg\gnubg-cli.exe'
+else:
+    GNUBG_CLI = 'gnubg'
 
 GAME_PLANS = ['purerace', 'racing', 'attacking', 'priming', 'anchoring']
 
